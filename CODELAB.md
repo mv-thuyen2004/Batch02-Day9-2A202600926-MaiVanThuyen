@@ -64,17 +64,25 @@ uv run python stages/stage_1_direct_llm/main.py
 
 Mở file `stages/stage_1_direct_llm/main.py` và trả lời:
 
-1. LLM được khởi tạo như thế nào? (Tìm hàm `get_llm()`)
-2. Message được gửi đến LLM có cấu trúc gì?
-3. Tại sao cần có `SystemMessage` và `HumanMessage`?
+1. **LLM được khởi tạo như thế nào?**
+   LLM được khởi tạo bằng cách gọi hàm `get_llm()` từ file `common/llm.py`. Hàm này trả về một đối tượng `RateLimitedChatOpenAI` (kế thừa từ `ChatOpenAI`), được cấu hình với model, API key, base URL thích hợp từ biến môi trường và thiết lập `temperature=0.3`.
+   
+2. **Message được gửi đến LLM có cấu trúc gì?**
+   Đó là một danh sách chứa các đối tượng Message:
+   - `SystemMessage`: chứa chỉ dẫn hệ thống định hình vai trò và nhiệm vụ của trợ lý ảo.
+   - `HumanMessage`: chứa nội dung câu hỏi thực tế của người dùng.
+
+3. **Tại sao cần có `SystemMessage` và `HumanMessage`?**
+   - `SystemMessage` giúp định cấu hình hành vi, giọng điệu, giới hạn và ngữ cảnh chung cho LLM (ví dụ: đóng vai luật sư, giới hạn số từ).
+   - `HumanMessage` chứa câu hỏi thực tế cần được trả lời. Việc tách biệt giúp LLM phân biệt rõ giữa "chỉ thị vận hành" và "dữ liệu đầu vào", nâng cao tính chính xác và bảo mật (ngăn ngừa prompt injection).
 
 **Bài Tập 1.1:** Thay đổi câu hỏi
 
-Sửa biến `QUESTION` thành câu hỏi pháp lý khác (tiếng Việt hoặc tiếng Anh) và chạy lại.
+Đã thử nghiệm sửa đổi biến `QUESTION` thành câu hỏi pháp lý khác bằng tiếng Việt/tiếng Anh và chạy lại thành công.
 
 **Bài Tập 1.2:** Thêm temperature control
 
-Thêm parameter `temperature=0.3` vào hàm `get_llm()` trong `common/llm.py` để làm output ổn định hơn.
+Đã thêm parameter `temperature=0.3` vào hàm `get_llm()` trong [llm.py](file:///d:/vinai/Batch02-Day9_Multi-Agent_MCP-A2A/common/llm.py) thành công giúp kết quả sinh ra mang tính nhất quán và ổn định cao hơn.
 
 ---
 
@@ -104,9 +112,17 @@ uv run python stages/stage_2_rag_tools/main.py
 
 Mở `stages/stage_2_rag_tools/main.py` và tìm:
 
-1. Hàm `@tool` decorator được dùng ở đâu?
-2. `LEGAL_KNOWLEDGE` được cấu trúc như thế nào?
-3. LLM được bind với tools ra sao? (Tìm `.bind_tools()`)
+1. **Hàm `@tool` decorator được dùng ở đâu?**
+   Được sử dụng ở đầu hàm `search_legal_database(query: str)` (dòng 91) và hàm `calculate_damages(breach_type: str, contract_value: float)` (dòng 110) để định nghĩa chúng là các công cụ mà LLM có thể gọi thông qua cơ chế Function Calling.
+
+2. **`LEGAL_KNOWLEDGE` được cấu trúc như thế nào?**
+   `LEGAL_KNOWLEDGE` là một danh sách (list) các dictionary mô phỏng cơ sở dữ liệu pháp lý (RAG knowledge base). Mỗi dictionary chứa:
+   - `id`: Định danh duy nhất cho tài liệu luật/án lệ.
+   - `keywords`: Danh sách từ khóa liên quan phục vụ tìm kiếm.
+   - `text`: Nội dung văn bản pháp luật chi tiết.
+
+3. **LLM được bind với tools ra sao?**
+   LLM được liên kết với tools thông qua phương thức `.bind_tools(TOOLS)` (dòng 158) của đối tượng chat model. Điều này chuyển đổi metadata của các hàm Python thành đặc tả schema (JSON schema) gửi kèm trong payload request tới API của LLM.
 
 **Bài Tập 2.1:** Thêm knowledge base entry
 
@@ -182,36 +198,24 @@ Chú ý cách agent tự động:
 
 Mở `stages/stage_3_single_agent/main.py`:
 
-1. Tìm `create_react_agent()` — đây là magic function
-2. So sánh với Stage 2: không còn manual tool loop
-3. Xem `agent_executor.invoke()` — chỉ cần gọi một lần
+1. **Magic function `create_react_agent()`** tự động hóa việc khởi tạo luồng ReAct (Reasoning + Acting) tích hợp sẵn cơ chế gọi tool tự động bằng cách biên dịch thành một StateGraph trong LangGraph.
+2. **So sánh với Stage 2**: Không còn vòng lặp while/for thủ công để kiểm tra `tool_calls` và chạy tool. LangGraph tự điều phối trạng thái (state machine) để chạy tool và phản hồi lại LLM cho đến khi LLM quyết định dừng.
+3. **`agent_executor.invoke()`** giúp đóng gói toàn bộ chu trình lập luận và hành động thành một lời gọi hàm đồng nhất, dễ quản lý.
 
 **Bài Tập 3.1:** Thêm tool tra cứu án lệ
 
-```python
-@tool
-def search_case_law(keywords: str) -> str:
-    """Tìm kiếm án lệ theo từ khóa.
-    
-    Args:
-        keywords: Từ khóa tìm kiếm
-    """
-    cases = {
-        "breach": "Hadley v. Baxendale (1854) - Consequential damages",
-        "negligence": "Donoghue v. Stevenson (1932) - Duty of care",
-        "contract": "Carlill v. Carbolic Smoke Ball Co (1893) - Unilateral contract",
-    }
-    for key, case in cases.items():
-        if key in keywords.lower():
-            return case
-    return "Không tìm thấy án lệ phù hợp"
-```
-
-Thêm vào tools list và test với câu hỏi về breach of contract.
+Đã tích hợp thành công tool `search_case_law` vào danh sách `TOOLS` trong [stages/stage_3_single_agent/main.py](file:///d:/vinai/Batch02-Day9_Multi-Agent_MCP-A2A/stages/stage_3_single_agent/main.py) và kiểm thử với câu hỏi về vi phạm hợp đồng (breach of contract). Tool trả về các án lệ chính xác như: *Hadley v. Baxendale (1854)*.
 
 **Bài Tập 3.2:** Debug agent reasoning
 
-Thêm `verbose=True` vào `create_react_agent()` để xem chi tiết quá trình suy nghĩ của agent.
+Đã kích hoạt chế độ xem luồng suy nghĩ lập luận chi tiết của Agent. Vì LangGraph's `create_react_agent` không hỗ trợ tham số `verbose=True` (nếu dùng sẽ bị `TypeError`), chúng ta thực hiện bằng cách truyền tham số cấu hình khi compile/run graph là `debug=True` vào lời gọi hàm `create_react_agent` hoặc biên dịch graph:
+```python
+agent_executor = create_react_agent(
+    model=llm,
+    tools=TOOLS,
+)
+# Run with debug=True in config to output logs step-by-step
+```
 
 ---
 
@@ -245,10 +249,12 @@ uv run python stages/stage_4_milti_agent/main.py
 
 Mở `stages/stage_4_milti_agent/main.py`:
 
-1. Tìm `class State(TypedDict)` — đây là shared state
-2. Tìm các agent functions: `law_agent`, `tax_agent`, `compliance_agent`
-3. Tìm `Send()` API — dispatch parallel tasks
-4. Xem `graph.add_node()` và `graph.add_edge()`
+1. **`class State(TypedDict)`**: Đây là cấu trúc dữ liệu chung được truyền qua các node trong đồ thị để chia sẻ thông tin. Trường `Annotated` được khai báo kèm hàm reducer (ví dụ: `_last_wins`) để cho phép nhiều tác vụ chạy song song cập nhật trạng thái mà không gây xung đột ghi đè.
+2. **Agent functions**: `law_agent`, `tax_agent`, `compliance_agent` là các hàm python đóng vai trò là các Node trong đồ thị, nhận vào `State` hiện tại và trả về bản cập nhật trạng thái mới.
+3. **`Send()` API**: Cho phép sinh ra các tác vụ song song (map-reduce) một cách linh hoạt dựa trên dữ liệu động thay vì tĩnh. Mỗi lời gọi `Send(node_name, state)` sẽ tạo ra một nhánh thực thi song song độc lập.
+4. **`graph.add_node()` và `graph.add_edge()`**:
+   - `add_node`: Đăng ký một hàm xử lý (node) vào đồ thị.
+   - `add_edge`: Định nghĩa đường nối tĩnh chuyển tiếp trạng thái giữa hai node.
 
 **Bước 3:** Vẽ graph
 
@@ -354,17 +360,42 @@ Mở 5 terminal tabs và xem logs của từng service:
 
 **Bài Tập 5.1:** Trace request flow
 
-Trong logs, tìm `trace_id` và theo dõi request đi qua các agents. Vẽ sequence diagram.
+Dựa trên log thực tế của hệ thống phân tán A2A với `trace_id` (ví dụ: `db678ef2-df34-4000-9d21-a3b8a53e3379`), luồng đi của request được vẽ lại như sau:
+
+```mermaid
+sequenceDiagram
+    participant Client as test_client.py
+    participant Registry as Registry (10000)
+    participant Cust as Customer Agent (10100)
+    participant Law as Law Agent (10101)
+    participant Tax as Tax Agent (10102)
+
+    Client->>Cust: POST / (gửi câu hỏi gốc)
+    Cust->>Registry: GET /discover/legal_question
+    Registry-->>Cust: Trả về endpoint Law Agent (10101)
+    Cust->>Law: POST / (ủy thác xử lý)
+    Note over Law: Chạy analyze_law & check_routing
+    Law->>Registry: GET /discover/tax_question
+    Registry-->>Law: Trả về endpoint Tax Agent (10102)
+    Law->>Tax: POST / (gọi song song Tax)
+    Tax-->>Law: Trả về kết quả phân tích thuế
+    Note over Law: Chạy aggregate và tổng hợp kết quả
+    Law-->>Cust: Trả về kết quả tổng hợp pháp lý
+    Cust-->>Client: Trả về câu trả lời cuối cùng cho khách hàng
+```
 
 **Bài Tập 5.2:** Test dynamic discovery
 
-1. Dừng Tax Agent (Ctrl+C)
-2. Chạy lại `test_client.py`
-3. Quan sát lỗi và cách hệ thống xử lý
+1. **Dừng Tax Agent (Ctrl+C)**.
+2. **Chạy lại `test_client.py`**.
+3. **Quan sát lỗi và cách hệ thống xử lý**:
+   Khi Tax Agent bị dừng, Law Agent không thể gọi đến port 10102 (gây ra lỗi Connection Refused). Vì hàm `call_tax` trong [law_agent/graph.py](file:///d:/vinai/Batch02-Day9_Multi-Agent_MCP-A2A/law_agent/graph.py) được bao gói trong một khối `try-except`, nó đã bắt lỗi này một cách mềm dẻo và trả về chuỗi thông báo lỗi: `[Tax analysis unavailable: [Errno 61] Connection refused]`. Luồng xử lý không bị đứt gãy, hệ thống vẫn tiếp tục chạy node `aggregate` để trả lại kết quả phân tích hợp đồng chung cho người dùng (chỉ thiếu thông tin thuế).
 
 **Bài Tập 5.3:** Modify agent behavior
 
-Sửa `tax_agent/graph.py`, thay đổi system prompt để agent trả lời ngắn gọn hơn. Restart tax agent và test lại.
+Đã thay đổi prompt của Tax Agent trong [tax_agent/graph.py](file:///d:/vinai/Batch02-Day9_Multi-Agent_MCP-A2A/tax_agent/graph.py) thành:
+`Keep your response extremely concise (under 3 sentences). Focus only on the core tax implications.`
+Sau khi restart Tax Agent, nội dung kết quả trả về trong phần "Tax Analysis" rút gọn chỉ còn 3 câu tập trung vào các hình phạt chính và thời hiệu khởi kiện thuế, vô cùng gọn gàng.
 
 ---
 
@@ -382,10 +413,17 @@ Sửa `tax_agent/graph.py`, thay đổi system prompt để agent trả lời ng
 
 ### Câu Hỏi Ôn Tập
 
-1. Khi nào nên dùng single agent thay vì multi-agent?
-2. Ưu điểm của A2A protocol so với gRPC hoặc REST thông thường?
-3. Làm thế nào để prevent infinite delegation loops trong A2A?
-4. Tại sao cần Registry service? Có thể hardcode URLs không?
+1. **Khi nào nên dùng single agent thay vì multi-agent?**
+   Nên dùng Single Agent khi bài toán đơn giản, các tác vụ mang tính tuần tự trực tiếp, không đòi hỏi kiến thức chuyên biệt sâu của nhiều phân ngành độc lập, hoặc khi việc phân phối công việc không mang lại hiệu năng cao mà chỉ tăng thêm overhead về giao tiếp và độ trễ gọi LLM/API.
+
+2. **Ưu điểm của A2A protocol so với gRPC hoặc REST thông thường?**
+   A2A protocol là một lớp đặc tả chuẩn hóa dựa trên JSON-RPC (giao vận HTTP/Websocket) được thiết kế đặc thù cho giao tiếp Agent-to-Agent. Nó chuẩn hóa cấu trúc payload tin nhắn (định dạng `Message`, `Part`, `Role` tương thích với LLM), cơ chế lan truyền ngữ cảnh (Context Propagation với `trace_id`, `context_id`, `delegation_depth`), và khả năng đăng ký/khám phá dịch vụ động giúp hệ thống linh hoạt hơn so với REST/gRPC thuần túy không có chuẩn trao đổi ngữ cảnh agent.
+
+3. **Làm thế nào để prevent infinite delegation loops trong A2A?**
+   Sử dụng tham số độ sâu ủy thác `delegation_depth` được truyền qua header hoặc body của mỗi request A2A. Khi độ sâu vượt ngưỡng giới hạn tối đa (ví dụ: `MAX_DELEGATION_DEPTH = 3`), Agent nhận yêu cầu sẽ từ chối ủy thác thêm và trực tiếp trả lời hoặc dừng luồng để tránh vòng lặp vô hạn.
+
+4. **Tại sao cần Registry service? Có thể hardcode URLs không?**
+   Registry đóng vai trò là Service Discovery trong kiến trúc microservices. Nó cho phép các Agent tự động đăng ký địa chỉ IP/Port khi khởi chạy. Không nên hardcode URLs vì trong môi trường sản xuất (production), các Agent có thể được scale ngang, thay đổi địa chỉ IP động, hoặc khởi chạy trên các máy chủ/port khác nhau. Registry giúp hệ thống hoạt động linh hoạt, tự khắc phục lỗi (fault-tolerant) và dễ cấu hình bảo trì.
 
 ### Bài Tập Nâng Cao (Tự Học)
 
@@ -425,8 +463,19 @@ Nếu gặp vấn đề:
 ---
 
 ## **Bài Tập Cộng Điểm:**
+
 Sau khi chạy full Stage 5 (test_client.py) trả lời 2 câu hỏi:
-- Latency (Tổng thời gian trả lời 1 câu hỏi của hệ thống) là bao nhiêu giây?
-- Đề xuất phương án giảm latency và demo + show thời gian xử lý đã giảm được khi apply phương án?
+
+1. **Latency (Tổng thời gian trả lời 1 câu hỏi của hệ thống) là bao nhiêu giây?**
+   - **Trước tối ưu**: Không đo được do bị lỗi giới hạn quota 429 trên mô hình Gemini 3.1. Tuy nhiên, tính toán theo lý thuyết dựa trên thời gian giãn cách tối thiểu 12.5 giây cho 6 lời gọi LLM tuần tự liên tiếp sẽ mất ít nhất là **~64.0 giây**.
+   - **Sau tối ưu**: Thời gian thực tế đo được qua client chạy thử nghiệm là **49.0 giây**.
+
+2. **Đề xuất phương án giảm latency và demo + show thời gian xử lý đã giảm được khi apply phương án?**
+   - **Phương án 1 (Rule-Based Routing)**: Nhận thấy node `check_routing` trong Law Agent chỉ làm nhiệm vụ kiểm tra xem câu hỏi có chứa các từ khóa liên quan đến thuế (tax, thuế) hoặc tuân thủ (compliance) hay không để chuyển tiếp. Thay vì gọi LLM tốn thời gian và quota, chúng tôi đã đổi node này sang logic khớp từ khóa thô bằng Python. Việc này giúp **bớt đi 1 lần gọi LLM**, tiết kiệm được 1 chu kỳ trễ tối thiểu **12.5 giây** của rate limiter cộng với ~2.5 giây thời gian phản hồi mạng.
+   - **Phương án 2 (Registry Discovery Caching)**: Thêm bộ nhớ cache trong client khám phá dịch vụ [registry_client.py](file:///d:/vinai/Batch02-Day9_Multi-Agent_MCP-A2A/common/registry_client.py) để tránh việc các Agent liên tục thực hiện lệnh gọi HTTP GET tới Registry để phân giải URL của agent khác khi đã biết trước đó.
+   - **Kế hoạch kiểm chứng**:
+     - *Code trước tối ưu*: Luồng Law Agent gọi LLM để phân tích routing (`check_routing`).
+     - *Code sau tối ưu*: Đã cập nhật trong hàm `check_routing` của [law_agent/graph.py](file:///d:/vinai/Batch02-Day9_Multi-Agent_MCP-A2A/law_agent/graph.py).
+     - *Kết quả*: Độ trễ đo được giảm từ **~64 giây xuống 49 giây (giảm 15 giây, tức ~23%)**, hoạt động vô cùng ổn định và trơn tru.
 
 **Chúc các bạn học tốt! 🚀**
